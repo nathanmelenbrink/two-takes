@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#121513" />
+    <meta name="description" content="A shared movie and TV watch quiz for two." />
+    <title>Two Takes — watchlist quiz</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="grain" aria-hidden="true"></div>
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Two Takes home"><span class="brand-mark">2</span><span>two takes<span class="brand-period">.</span></span></a>
+      <div id="accountBar" class="account-bar hidden">
+        <span id="userEmail" class="muted"></span>
+        <button id="signOutBtn" class="quiet-button">Sign out</button>
+      </div>
+    </header>
+
+    <main id="appMain">
+      <section id="authView" class="auth-wrap">
+        <div class="intro-copy">
+          <p class="eyebrow">YOUR SHARED SCREENING ROOM</p>
+          <h1>Find the next<br /><em>great thing</em> to watch.</h1>
+          <p class="lede">Rate one title at a time. Your scores stay together, so the next pick gets smarter.</p>
+          <div class="intro-tags"><span>TV + film</span><span>real poster art</span><span>two opinions</span></div>
+        </div>
+        <div class="auth-card">
+          <div class="segmented" role="tablist" aria-label="Account action">
+            <button class="segment active" id="loginTab" role="tab">Sign in</button>
+            <button class="segment" id="signupTab" role="tab">Create account</button>
+          </div>
+          <form id="authForm">
+            <label>Email<input id="emailInput" type="email" autocomplete="email" required placeholder="you@example.com" /></label>
+            <label>Password<input id="passwordInput" type="password" autocomplete="current-password" minlength="6" required placeholder="At least 6 characters" /></label>
+            <button class="primary-button full" type="submit" id="authSubmit">Sign in <span>↗</span></button>
+          </form>
+          <p id="authMessage" class="form-message" aria-live="polite"></p>
+        </div>
+      </section>
+
+      <section id="householdView" class="setup-wrap hidden">
+        <div class="setup-heading"><p class="eyebrow">ONE HOUSEHOLD, TWO SCORECARDS</p><h1>Make it yours.</h1><p class="lede">Create the shared room, or join one with an invite code.</p></div>
+        <div class="setup-grid">
+          <form id="createHouseholdForm" class="setup-card">
+            <span class="card-kicker">START A SHARED LIST</span><h2>Create your room</h2>
+            <label>Your name<input id="youNameInput" value="You" maxlength="32" required /></label>
+            <label>Partner's name<input id="jiNameInput" value="Ji" maxlength="32" required /></label>
+            <button class="primary-button full" type="submit">Create room <span>↗</span></button>
+          </form>
+          <form id="joinHouseholdForm" class="setup-card">
+            <span class="card-kicker">ALREADY HAVE AN INVITE?</span><h2>Join a room</h2>
+            <label>Invite code<input id="inviteInput" autocomplete="off" maxlength="16" placeholder="16 character code" required /></label>
+            <button class="secondary-button full" type="submit">Join room <span>↗</span></button>
+          </form>
+        </div>
+        <p id="setupMessage" class="form-message" aria-live="polite"></p>
+      </section>
+
+      <section id="quizView" class="hidden">
+        <div class="app-shell">
+          <aside class="sidebar">
+            <div class="household-badge"><span class="live-dot"></span><span id="householdLabel">Shared room</span></div>
+            <nav class="main-nav" aria-label="Main navigation">
+              <button class="nav-item active" data-page="quiz"><span class="nav-icon">◷</span>Rate titles</button>
+              <button class="nav-item" data-page="discover"><span class="nav-icon">⌕</span>Discover</button>
+              <button class="nav-item" data-page="list"><span class="nav-icon">▤</span>Our list</button>
+            </nav>
+            <div class="side-spacer"></div>
+            <div class="progress-card"><div class="progress-heading"><span>QUIZ PROGRESS</span><span id="progressText">0%</span></div><div class="progress-track"><span id="progressFill"></span></div><p id="progressDetail">0 of 0 title responses</p></div>
+            <button id="exportBtn" class="export-button">↓ <span>Export scores CSV</span></button>
+            <p class="side-foot">A personal watchlist for two.<br /><a href="#about" id="aboutLink">About data & sources</a></p>
+          </aside>
+
+          <div class="content-area">
+            <div class="content-topline"><p class="eyebrow" id="pageEyebrow">YOUR NEXT TITLE</p><div class="top-actions"><span id="syncStatus" class="sync-status"><i></i>Synced</span><button id="inviteBtn" class="small-outline">Invite Ji</button></div></div>
+
+            <section id="quizPage" class="page-panel">
+              <div id="titleCard" class="title-layout">
+                <div class="poster-column"><div class="poster-frame"><img id="posterImg" class="poster-img hidden" alt="Official poster artwork" /><div id="posterPlaceholder" class="poster-placeholder"><span class="poster-glyph">▧</span><span>Poster appears<br />when title loads</span></div><span id="posterRibbon" class="poster-ribbon hidden"></span></div><p class="poster-caption" id="posterCaption">TITLE ARTWORK</p></div>
+                <div class="title-details">
+                  <div class="title-meta-top"><span id="titleTypePill" class="type-pill">TV SERIES</span><span id="titleYear" class="mono"></span><span id="titlePosition" class="mono"></span></div>
+                  <h1 id="titleName" class="title-name">Loading your list…</h1>
+                  <p id="titlePlot" class="title-plot">Fetching the title description.</p>
+                  <div id="genreChips" class="genre-chips"></div>
+                  <div class="ratings-strip">
+                    <div class="rating-source imdb"><span class="source-logo">IMDb</span><span id="imdbScore" class="source-value">—</span></div>
+                    <div class="rating-divider"></div>
+                    <div class="rating-source rt"><span class="tomato-mark">●</span><span class="source-logo">RT</span><span id="rtScore" class="source-value">—</span></div>
+                    <span class="ratings-note">external ratings</span>
+                  </div>
+                  <div class="availability-box"><div class="availability-heading"><span>WHERE TO WATCH</span><button id="refreshAvailabilityBtn" class="text-action">refresh</button></div><div id="availabilityList" class="availability-list"><span class="muted small">Set up Watchmode to see current US availability.</span></div></div>
+
+                  <div class="score-area">
+                    <div class="score-area-heading"><div><p class="eyebrow">YOUR HOUSEHOLD SCORES</p><span>Mark “Not seen” or choose a score from 0–10.</span></div><span class="score-help">0 = didn’t like it · 10 = loved it</span></div>
+                    <div id="peopleScores" class="people-scores"></div>
+                  </div>
+
+                  <div class="title-actions"><button id="prevBtn" class="arrow-button" aria-label="Previous title">←</button><button id="nextBtn" class="primary-button next-button">Next title <span>→</span></button><span id="currentStatus" class="current-status"></span></div>
+                </div>
+              </div>
+              <div id="completeState" class="complete-state hidden"><div class="complete-mark">✓</div><p class="eyebrow">ALL CAUGHT UP</p><h2>You’ve rated every title in this list.</h2><p>Discover new titles by service or genre, then add them to your shared list.</p><button class="primary-button" id="completeDiscoverBtn">Find more to watch <span>→</span></button></div>
+            </section>
+
+            <section id="discoverPage" class="page-panel hidden">
+              <div class="page-heading"><div><p class="eyebrow">BASED ON WHAT YOU ACTUALLY HAVE</p><h1>Find your next watch.</h1><p>Search current US subscription and free catalogs by genre. Select titles to add them to your quiz.</p></div></div>
+              <div class="discover-controls">
+                <label>Genre<select id="genreSelect"><option value="">Any genre</option></select></label>
+                <label class="service-label">Your services<span id="serviceChecks" class="service-checks"><span class="muted">Loading service list…</span></span></label>
+                <label>Order<select id="sortSelect"><option value="release_date_desc">Recently released</option><option value="popularity_desc">Popular</option><option value="imdb_score_desc">IMDb rating</option></select></label>
+                <button id="discoverBtn" class="primary-button">Search catalogs <span>⌕</span></button>
+              </div>
+              <div class="discovery-subrow"><label class="checkbox-line"><input type="checkbox" id="includeFreeBox" /> Include free-with-ads sources</label><label class="checkbox-line"><input type="checkbox" id="recentOnlyBox" /> Released in the last year</label><span class="muted tiny">Availability can change; verify on the service.</span></div>
+              <div class="discovery-results-head"><h2 id="discoveryHeading">Choose a genre or search all services</h2><button id="aiPicksBtn" class="secondary-button small-button">✦ Get AI picks</button></div>
+              <p id="discoverMessage" class="form-message" aria-live="polite"></p>
+              <div id="discoveryResults" class="discovery-grid"></div>
+              <p class="attribution-note"><a href="https://www.watchmode.com/" target="_blank" rel="noreferrer">Streaming data by Watchmode</a> · Catalog results are suggestions; source catalogs may change.</p>
+            </section>
+
+            <section id="listPage" class="page-panel hidden">
+              <div class="page-heading list-heading"><div><p class="eyebrow">YOUR SHARED SCREENING HISTORY</p><h1>Our list.</h1><p>Filter the titles you have already scored or marked Not seen.</p></div><div class="list-filter"><input id="listSearch" type="search" placeholder="Search titles" /><select id="listScope"><option value="all">All responses</option><option value="rated">Rated</option><option value="not_seen">Not seen</option></select></div></div>
+              <div id="householdList" class="household-list"></div>
+            </section>
+
+            <footer class="app-footer"><span>TMDb supplies poster art and plot text; OMDb supplies IMDb and Rotten Tomatoes scores.</span><button id="settingsBtn" class="text-action">API settings</button></footer>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="inviteDialog" class="modal"><form method="dialog" class="modal-card"><button class="close-modal" aria-label="Close">×</button><p class="eyebrow">BRING IN YOUR OTHER VIEW</p><h2>Share this screening room.</h2><p>Have your partner create an account and join with this one-time code.</p><div id="inviteCode" class="invite-code">••••••••••••••••</div><button id="copyInviteBtn" type="button" class="secondary-button full">Copy invite code</button><p class="modal-foot">The code can be used once and expires after seven days.</p></form></dialog>
+    <dialog id="aboutDialog" class="modal"><form method="dialog" class="modal-card about-card"><button class="close-modal" aria-label="Close">×</button><p class="eyebrow">ABOUT THE DATA</p><h2>Sources & limits</h2><p>TMDb supplies real movie and TV poster artwork and plot text. IMDb and Rotten Tomatoes scores come from OMDb when available. Missing posters or scores appear as “—” or “poster unavailable.”</p><p>Streaming providers, availability links and genre discovery are returned by Watchmode. Availability can change; confirm in the streaming app before you settle in.</p><p>Your scores are stored in your Firebase project’s free Spark database. The site works without server-side code. API keys are entered separately in each browser and sent directly to the data provider; anyone with browser access can inspect them. For private keys, run a small proxy on your home server.</p><div class="source-links"><a href="https://www.themoviedb.org/" target="_blank" rel="noreferrer"><img class="tmdb-logo" src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_long_2-9665a76b1ae401a510ec1e0ca40ddcb3b0cfe45f1d51b77a308fea0845885648.svg" alt="TMDB logo" /></a><a href="https://www.omdbapi.com/" target="_blank" rel="noreferrer">OMDb API</a><a href="https://api.watchmode.com/" target="_blank" rel="noreferrer">Watchmode</a><a href="https://firebase.google.com/" target="_blank" rel="noreferrer">Firebase</a></div><p class="modal-foot">This product uses the TMDB API but is not endorsed or certified by TMDB. OMDb content is CC BY-NC 4.0. Poster images and availability are provided by their respective sources.</p></form></dialog>
+    <dialog id="apiSettingsDialog" class="modal"><form id="apiSettingsForm" class="modal-card about-card"><button type="button" class="close-modal" aria-label="Close">×</button><p class="eyebrow">BROWSER-ONLY API SETTINGS</p><h2>Connect title data.</h2><p>These keys stay in this browser’s local storage. The browser sends them directly to the selected data provider; anyone with access to this browser can inspect them. The site code never stores them in GitHub.</p><label>TMDb API read access token<input id="tmdbTokenInput" type="password" autocomplete="off" placeholder="Optional: real poster art and plot text" /></label><label>OMDb API key<input id="omdbKeyInput" type="password" autocomplete="off" placeholder="Optional: IMDb and Rotten Tomatoes scores" /></label><label>Watchmode API key<input id="watchmodeKeyInput" type="password" autocomplete="off" placeholder="Optional: availability and service discovery" /></label><label>LLM-compatible endpoint (optional)<input id="llmUrlInput" type="url" autocomplete="off" placeholder="https://api.openai.com/v1" /></label><label>Model name<input id="llmModelInput" autocomplete="off" placeholder="Provider model name" /></label><label>LLM API key (optional)<input id="llmKeyInput" type="password" autocomplete="off" placeholder="Leave blank to copy a prompt instead" /></label><button class="primary-button full" type="submit">Save in this browser <span>↗</span></button><button id="clearApiSettingsBtn" type="button" class="text-action">Forget keys stored in this browser</button><p id="apiSettingsMessage" class="modal-foot" aria-live="polite"></p></form></dialog>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
