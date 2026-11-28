@@ -1,7 +1,5 @@
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-app.js';
-import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-auth.js';
-import { getFirestore, collection, doc, getDoc, onSnapshot, serverTimestamp, setDoc, updateDoc, writeBatch, runTransaction } from 'https://www.gstatic.com/firebasejs/13.1.0/firebase-firestore.js';
 import { uniqueCatalog } from './catalog.js';
+import { GitHubCsvStore, csvRowToTitle } from './github-store.js';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -14,11 +12,22 @@ const toast = message => {
 };
 const stableId = (kind, title, year) => `${kind}-${String(title).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${year || 'na'}`;
 const API_SETTINGS_KEY = 'two-takes-api-settings-v1';
+const GITHUB_SETTINGS_KEY = 'two-takes-github-settings-v1';
+const DEFAULT_GITHUB_SETTINGS = { owner: 'nathanmelenbrink', repo: 'two-takes', branch: 'main', path: 'public/ratings.csv' };
+let githubStore = null;
+let refreshTimer = null;
+let refreshingCsv = false;
+let refreshPromise = null;
 const getApiSettings = () => {
   try { return JSON.parse(localStorage.getItem(API_SETTINGS_KEY) || '{}'); }
   catch { return {}; }
 };
 const saveApiSettings = settings => localStorage.setItem(API_SETTINGS_KEY, JSON.stringify(settings));
+const getGithubSettings = () => {
+  try { return { ...DEFAULT_GITHUB_SETTINGS, ...JSON.parse(localStorage.getItem(GITHUB_SETTINGS_KEY) || '{}') }; }
+  catch { return { ...DEFAULT_GITHUB_SETTINGS }; }
+};
+const saveGithubSettings = settings => localStorage.setItem(GITHUB_SETTINGS_KEY, JSON.stringify({ ...DEFAULT_GITHUB_SETTINGS, ...settings }));
 const getCache = (key, titleId) => {
   try {
     const entry = JSON.parse(localStorage.getItem(`two-takes-cache-${key}`) || '{}')[titleId];
@@ -41,10 +50,7 @@ const preferredServices = [
   { key: 'max', label: 'Max', test: /^(hbo )?max$|hbo max/i }
 ];
 
-let app, auth, firestore;
-let currentUser = null;
-let householdId = null;
-let household = null;
+
 let titleList = [...uniqueCatalog];
 let extraTitles = [];
 let answers = new Map();
@@ -56,21 +62,14 @@ let availabilityPending = new Set();
 let currentMeta = null;
 let activeTitleId = null;
 let activePage = 'quiz';
-let firstRatingsSnapshot = false;
-let ratingUnsubscribe = null;
-let extraUnsubscribe = null;
-let stateUnsubscribe = null;
+
 let discoveryItems = [];
 let referenceData = { sources: [], genres: [] };
 let selectedProviderIds = new Set();
-let authMode = 'login';
 
-const ratingCollection = () => collection(firestore, 'households', householdId, 'ratings');
-const extraCollection = () => collection(firestore, 'households', householdId, 'extraTitles');
-const stateDocument = () => doc(firestore, 'households', householdId, 'state', 'app');
 const responseId = (titleId, person) => `${titleId}_${person}`;
 const responseFor = (titleId, person) => answers.get(responseId(titleId, person));
-const personName = key => household?.people?.find(person => person.key === key)?.name || (key === 'you' ? 'You' : 'Ji');
+const personName = key => key === 'you' ? 'You' : 'Ji';
 const isAnswered = response => response?.status === 'not_seen' || (response?.status === 'rated' && Number.isInteger(response?.score));
 const isTitleComplete = title => isAnswered(responseFor(title.id, 'you')) && isAnswered(responseFor(title.id, 'ji'));
 
@@ -138,17 +137,6 @@ async function fetchOmdbMetadata(title) {
   };
 }
 
-function makeInviteCode() {
-  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  return [...bytes].map(byte => alphabet[byte % alphabet.length]).join('');
-}
-
-async function hashInviteCode(code) {
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(code.toUpperCase()));
-  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
-}
-
 function setMessage(node, message, error = true) {
   node.textContent = message || '';
   node.style.color = error ? 'var(--red)' : 'var(--green)';
@@ -156,9 +144,8 @@ function setMessage(node, message, error = true) {
 
 function setView(view) {
   $('#authView').classList.toggle('hidden', view !== 'auth');
-  $('#householdView').classList.toggle('hidden', view !== 'household');
   $('#quizView').classList.toggle('hidden', view !== 'app');
-  $('#accountBar').classList.toggle('hidden', !currentUser);
+  $('#accountBar').classList.toggle('hidden', view !== 'app');
 }
 
 function setPage(page) {
@@ -170,11 +157,6 @@ function setPage(page) {
   $('#pageEyebrow').textContent = page === 'quiz' ? 'YOUR NEXT TITLE' : page === 'discover' ? 'SERVICE & GENRE DISCOVERY' : 'SHARED WATCH HISTORY';
   if (page === 'list') renderHouseholdList();
   if (page === 'discover' && !referenceData.genres.length) loadReferenceData();
-}
-
-function displayUser(user) {
-  $('#userEmail').textContent = user?.email || '';
-  $('#accountBar').classList.toggle('hidden', !user);
 }
 
 function allTitles() {
@@ -223,13 +205,6 @@ function getNextPending(fromIndex, direction = 1) {
 async function persistIndex(index) {
   currentIndex = index;
   renderQuiz();
-  if (!householdId || !firestore) return;
-  try {
-    await updateDoc(stateDocument(), { index, updatedAt: serverTimestamp() });
-  } catch (error) {
-    // A missing state document is repaired once; rules still restrict it to this household.
-    if (error.code === 'not-found') await setDoc(stateDocument(), { index, updatedAt: serverTimestamp() });
-  }
 }
 
 async function navigateNext(direction = 1) {
@@ -268,14 +243,15 @@ function renderPeopleScores(title) {
 }
 
 async function saveRating(title, person, status, score) {
-  const titleRef = doc(firestore, 'households', householdId, 'ratings', responseId(title.id, person));
-  const data = { titleId: title.id, title: title.title, person, status, updatedAt: serverTimestamp() };
-  if (status === 'rated') data.score = score;
+  if (!githubStore) { toast('Connect the GitHub ratings file first.'); return; }
+  $('#syncStatus').innerHTML = '<i></i>Saving…';
   try {
-    await setDoc(titleRef, data);
+    await githubStore.saveRating(title, person, status, score);
+    await refreshGitHubData({ force: true });
     toast(`${personName(person)}: ${status === 'not_seen' ? 'marked not seen' : `saved ${score}/10`}`);
   } catch (error) {
-    toast(error.message || 'Could not save. Check the connection.');
+    $('#syncStatus').innerHTML = '<i></i>Save failed';
+    toast(error.message || 'Could not save to GitHub.');
   }
 }
 
@@ -491,16 +467,19 @@ function csvEscape(value) {
 }
 
 function exportCsv() {
-  const header = ['title', 'year', 'media', 'genres', `${personName('you')}_status`, `${personName('you')}_score`, `${personName('ji')}_status`, `${personName('ji')}_score`];
+  const header = ['id', 'title', 'year', 'kind', 'genres', 'imdbID', 'watchmodeID', 'you_status', 'you_score', 'ji_status', 'ji_score'];
   const rows = [header];
   for (const title of allTitles()) {
     const you = responseFor(title.id, 'you');
     const ji = responseFor(title.id, 'ji');
     rows.push([
+      title.id,
       title.title,
       title.year || '',
       title.kind === 'movie' ? 'movie' : 'series',
       (title.genres || []).join('|'),
+      title.imdbID || '',
+      title.watchmodeID || '',
       you?.status || '',
       you?.status === 'rated' ? you.score : '',
       ji?.status || '',
@@ -512,7 +491,7 @@ function exportCsv() {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
-  anchor.download = 'two-takes-scores.csv';
+  anchor.download = 'two-takes-ratings.csv';
   anchor.click();
   URL.revokeObjectURL(url);
   toast('CSV downloaded.');
@@ -550,8 +529,8 @@ async function loadReferenceData() {
     $('#serviceChecks').querySelectorAll('[data-provider]').forEach(input => input.addEventListener('change', () => {
       selectedProviderIds = new Set([...$('#serviceChecks').querySelectorAll('[data-provider]:checked')].map(item => Number(item.value)));
     }));
-    const genres = [...referenceData.genres].filter(item => item.id && item.name).sort((a, b) => a.name.localeCompare(b.name));
-    $('#genreSelect').innerHTML = '<option value="">Any genre</option>' + genres.map(genre => `<option value="${genre.id}">${escapeHtml(genre.name)}</option>`).join('');
+    const sortedGenres = [...referenceData.genres].filter(item => item.id && item.name).sort((a, b) => a.name.localeCompare(b.name));
+    $('#genreSelect').innerHTML = '<option value="">Any genre</option>' + sortedGenres.map(genre => `<option value="${genre.id}">${escapeHtml(genre.name)}</option>`).join('');
     setMessage($('#discoverMessage'), '', false);
   } catch (error) {
     setMessage($('#discoverMessage'), error.message || 'Could not load service and genre filters.');
@@ -638,8 +617,9 @@ async function addTitleToQuiz(id) {
   if (!item) return;
   const title = { id: item.id, title: item.title, year: item.year || null, kind: item.kind, genres: item.genres || [], imdbID: item.imdbID || null, watchmodeID: item.watchmodeID || null };
   try {
-    await setDoc(doc(extraCollection(), item.id), title);
-    extraTitles = [...extraTitles.filter(existing => existing.id !== item.id), title];
+    if (!githubStore) throw new Error('Connect the GitHub ratings file first.');
+    await githubStore.addTitle(title);
+    await refreshGitHubData({ force: true });
     const index = allTitles().findIndex(existing => existing.id === item.id);
     await persistIndex(Math.max(0, index));
     setPage('quiz');
@@ -717,233 +697,108 @@ async function getAiPicks() {
 
 function exportScores() { exportCsv(); }
 
-function stopHouseholdListeners() {
-  ratingUnsubscribe?.();
-  extraUnsubscribe?.();
-  stateUnsubscribe?.();
-  ratingUnsubscribe = extraUnsubscribe = stateUnsubscribe = null;
-  firstRatingsSnapshot = false;
-}
-
-async function startHousehold(uid) {
-  stopHouseholdListeners();
-  const profileSnap = await getDoc(doc(firestore, 'users', uid));
-  if (!profileSnap.exists() || !profileSnap.data().householdId) {
-    householdId = null;
-    household = null;
-    setView('household');
-    return;
-  }
-  householdId = profileSnap.data().householdId;
-  const householdSnap = await getDoc(doc(firestore, 'households', householdId));
-  if (!householdSnap.exists()) {
-    householdId = null;
-    setView('household');
-    setMessage($('#setupMessage'), 'That household could not be found. Create a new room or join with a fresh invite.');
-    return;
-  }
-  household = householdSnap.data();
-  $('#householdLabel').textContent = `${personName('you')} + ${personName('ji')}`;
-  $('#inviteBtn').classList.toggle('hidden', household.memberUids?.length >= 2);
-  setView('app');
-  setPage(activePage);
-  ratingUnsubscribe = onSnapshot(ratingCollection(), snapshot => {
-    answers = new Map(snapshot.docs.map(item => [item.id, item.data()]));
-    if (!firstRatingsSnapshot) {
-      firstRatingsSnapshot = true;
-      const list = allTitles();
-      if (list.length && isTitleComplete(list[currentIndex])) {
-        const next = getNextPending(currentIndex, 1);
-        if (next >= 0 && next !== currentIndex) {
-          currentIndex = next;
-          updateDoc(stateDocument(), { index: currentIndex, updatedAt: serverTimestamp() }).catch(() => {});
-        }
+function applyCsvRows(rows) {
+  const nextAnswers = new Map();
+  const catalogIds = new Set(uniqueCatalog.map(item => item.id || stableId(item.kind || 'series', item.title, item.year)));
+  const extras = [];
+  for (const row of rows) {
+    if (!row.id || !row.title) continue;
+    const title = csvRowToTitle(row);
+    if (!catalogIds.has(title.id)) extras.push(title);
+    for (const person of ['you', 'ji']) {
+      const status = row[`${person}_status`];
+      const score = Number(row[`${person}_score`]);
+      if (status === 'not_seen') nextAnswers.set(responseId(title.id, person), { titleId: title.id, title: title.title, person, status });
+      else if (status === 'rated' && Number.isInteger(score) && score >= 0 && score <= 10) {
+        nextAnswers.set(responseId(title.id, person), { titleId: title.id, title: title.title, person, status, score });
       }
     }
-    renderQuiz();
-    if (activePage === 'list') renderHouseholdList();
-  }, error => toast(error.message || 'Could not sync ratings.'));
-  extraUnsubscribe = onSnapshot(extraCollection(), snapshot => {
-    extraTitles = snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
-    renderQuiz();
-    if (activePage === 'list') renderHouseholdList();
-  });
-  stateUnsubscribe = onSnapshot(stateDocument(), snapshot => {
-    const index = Number(snapshot.data()?.index);
-    if (Number.isInteger(index) && index >= 0 && index !== currentIndex) {
-      currentIndex = Math.min(index, Math.max(0, allTitles().length - 1));
-      renderQuiz();
-    }
-  });
-  if (!metadataCache.size) loadReferenceData();
+  }
+  answers = nextAnswers;
+  extraTitles = extras;
+  if (titleList[currentIndex] && isTitleComplete(titleList[currentIndex])) {
+    const next = getNextPending(currentIndex, 1);
+    if (next >= 0) currentIndex = next;
+  }
   renderQuiz();
+  if (activePage === 'list') renderHouseholdList();
 }
 
-async function createInvite() {
+async function refreshGitHubData({ force = false } = {}) {
+  if (!githubStore) return;
+  if (refreshingCsv) {
+    await refreshPromise;
+    if (force) return refreshGitHubData();
+    return;
+  }
+  refreshingCsv = true;
+  refreshPromise = (async () => {
+    try {
+      const result = await githubStore.read();
+      applyCsvRows(result.rows);
+      $('#syncStatus').innerHTML = '<i></i>Saved to GitHub';
+    } finally {
+      refreshingCsv = false;
+      refreshPromise = null;
+    }
+  })();
+  return refreshPromise;
+}
+
+async function connectGithub(settings, { persist = true } = {}) {
+  const config = { ...DEFAULT_GITHUB_SETTINGS, ...settings };
+  if (!config.token) { $('#connectMessage').textContent = 'Paste the GitHub token to connect.'; return false; }
+  if (!/^[A-Za-z0-9_.-]+$/.test(config.owner) || !/^[A-Za-z0-9_.-]+$/.test(config.repo)) { $('#connectMessage').textContent = 'Enter a valid GitHub owner and repository name.'; return false; }
+  if (!config.branch || !config.path || config.path.startsWith('/')) { $('#connectMessage').textContent = 'Enter a branch and a repository-relative CSV path.'; return false; }
+  githubStore = new GitHubCsvStore(config);
+  $('#connectMessage').textContent = 'Connecting to the CSV in GitHub…';
+  $('#connectButton').disabled = true;
   try {
-    if (!householdId) throw new Error('Create or join a room first.');
-    if (household?.memberUids?.length >= 2) throw new Error('This room already has both people.');
-    const code = makeInviteCode();
-    const inviteHash = await hashInviteCode(code);
-    const householdRef = doc(firestore, 'households', householdId);
-    const inviteRef = doc(firestore, 'invite_codes', inviteHash);
-    const batch = writeBatch(firestore);
-    batch.update(householdRef, { inviteHash });
-    batch.set(inviteRef, {
-      householdId,
-      createdBy: currentUser.uid,
-      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-    });
-    if (household?.inviteHash && household.inviteHash !== inviteHash) {
-      batch.delete(doc(firestore, 'invite_codes', household.inviteHash));
-    }
-    await batch.commit();
-    household = { ...household, inviteHash };
-    $('#inviteCode').textContent = code;
-    $('#inviteDialog').showModal();
+    const result = await githubStore.read();
+    if (persist) saveGithubSettings(config);
+    applyCsvRows(result.rows);
+    $('#householdLabel').textContent = `${config.owner}/${config.repo}`;
+    $('#accountRepo').textContent = `${config.owner}/${config.repo}`;
+    $('#syncStatus').innerHTML = '<i></i>Saved to GitHub';
+    $('#connectMessage').textContent = '';
+    setView('app');
+    setPage(activePage);
+    if (!metadataCache.size) loadReferenceData();
+    clearInterval(refreshTimer);
+    refreshTimer = setInterval(() => {
+      if (!document.hidden) refreshGitHubData().catch(error => { $('#syncStatus').innerHTML = '<i></i>Offline'; console.warn(error); });
+    }, 12000);
+    return true;
   } catch (error) {
-    toast(error.message || 'Could not create an invite.');
+    githubStore = null;
+    $('#connectMessage').textContent = error.message || 'Could not connect to the GitHub CSV.';
+    setView('auth');
+    return false;
+  } finally {
+    $('#connectButton').disabled = false;
   }
-}
-
-async function createHousehold() {
-  if (!currentUser) throw new Error('Sign in before creating a room.');
-  const profileRef = doc(firestore, 'users', currentUser.uid);
-  const existingProfile = await getDoc(profileRef);
-  if (existingProfile.exists()) throw new Error('This account already belongs to a room. Sign in with another account to create a new one.');
-
-  const code = makeInviteCode();
-  const inviteHash = await hashInviteCode(code);
-  const householdRef = doc(collection(firestore, 'households'));
-  const inviteRef = doc(firestore, 'invite_codes', inviteHash);
-  const batch = writeBatch(firestore);
-  batch.set(householdRef, {
-    ownerUid: currentUser.uid,
-    memberUids: [currentUser.uid],
-    people: [
-      { key: 'you', name: $('#youNameInput').value.trim() || 'You' },
-      { key: 'ji', name: $('#jiNameInput').value.trim() || 'Ji' }
-    ],
-    inviteHash,
-    createdAt: serverTimestamp()
-  });
-  batch.set(profileRef, { householdId: householdRef.id, createdAt: serverTimestamp() });
-  batch.set(inviteRef, {
-    householdId: householdRef.id,
-    createdBy: currentUser.uid,
-    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
-  });
-  await batch.commit();
-
-  householdId = householdRef.id;
-  await setDoc(doc(firestore, 'households', householdId, 'state', 'app'), { index: 0, updatedAt: serverTimestamp() });
-  const starter = [
-    ['Mare of Easttown', 2021, 8, 8], ['The Night Of', 2016, 8, 8],
-    ['Peaky Blinders', 2013, 9, 9], ['Severance', 2022, 7, 9],
-    ['The Vietnam War', 2017, 8, null], ['The Civil War', 1990, 9, null],
-    ['Twin Peaks', 1990, 9, 9], ['Yellowjackets', 2021, 7, 8],
-    ['M*A*S*H', 1972, 7, null], ['Game of Thrones', 2011, 9, 9],
-    ['The White Lotus', 2021, 10, 10], ["The Queen's Gambit", 2020, 9, 9],
-    ['Boardwalk Empire', 2010, 8, null], ['Broadchurch', 2013, 8, 8],
-    ['Narcos', 2015, 9, 8]
-  ];
-  const seedRows = [];
-  for (const [title, year, youScore, jiScore] of starter) {
-    const titleId = stableId('series', title, year);
-    for (const [person, score] of [['you', youScore], ['ji', jiScore]]) {
-      if (!Number.isInteger(score)) continue;
-      seedRows.push([doc(ratingCollection(), `${titleId}_${person}`), {
-        titleId, title, person, status: 'rated', score, updatedAt: serverTimestamp()
-      }]);
-    }
-  }
-  for (let offset = 0; offset < seedRows.length; offset += 15) {
-    const seedBatch = writeBatch(firestore);
-    seedRows.slice(offset, offset + 15).forEach(([ref, data]) => seedBatch.set(ref, data));
-    await seedBatch.commit();
-  }
-  household = {
-    ownerUid: currentUser.uid,
-    memberUids: [currentUser.uid],
-    people: [
-      { key: 'you', name: $('#youNameInput').value.trim() || 'You' },
-      { key: 'ji', name: $('#jiNameInput').value.trim() || 'Ji' }
-    ],
-    inviteHash
-  };
-  return code;
-}
-
-async function joinHousehold(code) {
-  const normalizedCode = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-  if (normalizedCode.length !== 16) throw new Error('Enter the 16-character invite code.');
-  const inviteHash = await hashInviteCode(normalizedCode);
-  const inviteRef = doc(firestore, 'invite_codes', inviteHash);
-  const profileRef = doc(firestore, 'users', currentUser.uid);
-  await runTransaction(firestore, async transaction => {
-    const profileSnapshot = await transaction.get(profileRef);
-    if (profileSnapshot.exists()) throw new Error('This account already belongs to a room.');
-    const inviteSnapshot = await transaction.get(inviteRef);
-    if (!inviteSnapshot.exists()) throw new Error('That invite is invalid, expired, or already used.');
-    const invitation = inviteSnapshot.data();
-    if (!invitation.expiresAt || invitation.expiresAt.toDate() <= new Date()) throw new Error('That invite has expired. Ask for a new one.');
-    const householdRef = doc(firestore, 'households', invitation.householdId);
-    const householdSnapshot = await transaction.get(householdRef);
-    if (!householdSnapshot.exists()) throw new Error('The shared room no longer exists.');
-    const room = householdSnapshot.data();
-    if (room.inviteHash !== inviteHash || room.memberUids?.length !== 1) throw new Error('That invite is invalid, expired, or already used.');
-    transaction.update(householdRef, { memberUids: [...room.memberUids, currentUser.uid], inviteHash: null });
-    transaction.set(profileRef, { householdId: invitation.householdId, createdAt: serverTimestamp() });
-    transaction.delete(inviteRef);
-  });
 }
 
 function wireEvents() {
-  $('#loginTab').addEventListener('click', () => setAuthMode('login'));
-  $('#signupTab').addEventListener('click', () => setAuthMode('signup'));
-  $('#authForm').addEventListener('submit', async event => {
+  $('#connectForm').addEventListener('submit', async event => {
     event.preventDefault();
-    setMessage($('#authMessage'), '');
-    const email = $('#emailInput').value.trim();
-    const password = $('#passwordInput').value;
-    try {
-      if (authMode === 'signup') await createUserWithEmailAndPassword(auth, email, password);
-      else await signInWithEmailAndPassword(auth, email, password);
-    } catch (error) {
-      setMessage($('#authMessage'), error.message.replace('Firebase: ', ''));
-    }
+    const previous = getGithubSettings();
+    const token = $('#githubTokenInput').value.trim() || previous.token || '';
+    const connected = await connectGithub({
+      owner: $('#githubOwnerInput').value.trim(),
+      repo: $('#githubRepoInput').value.trim(),
+      branch: $('#githubBranchInput').value.trim(),
+      path: $('#githubPathInput').value.trim(),
+      token
+    });
+    if (connected) $('#githubTokenInput').value = '';
   });
-  $('#createHouseholdForm').addEventListener('submit', async event => {
-    event.preventDefault();
-    setMessage($('#setupMessage'), 'Creating your shared room…', false);
-    try {
-      const code = await createHousehold();
-      await startHousehold(currentUser.uid);
-      $('#inviteCode').textContent = code;
-      $('#inviteDialog').showModal();
-      setMessage($('#setupMessage'), '', false);
-    } catch (error) {
-      setMessage($('#setupMessage'), error.message || 'Could not create the household.');
-    }
-  });
-  $('#joinHouseholdForm').addEventListener('submit', async event => {
-    event.preventDefault();
-    setMessage($('#setupMessage'), 'Joining the shared room…', false);
-    try {
-      await joinHousehold($('#inviteInput').value);
-      await startHousehold(currentUser.uid);
-      setMessage($('#setupMessage'), '', false);
-    } catch (error) {
-      setMessage($('#setupMessage'), error.message || 'Could not join. Check the invite code.');
-    }
-  });
-  $('#signOutBtn').addEventListener('click', () => signOut(auth));
   $('#nextBtn').addEventListener('click', () => navigateNext(1));
   $('#prevBtn').addEventListener('click', () => navigateNext(-1));
   $('#completeDiscoverBtn').addEventListener('click', () => setPage('discover'));
   $('#exportBtn').addEventListener('click', exportScores);
-  $('#inviteBtn').addEventListener('click', createInvite);
   $('#settingsBtn').addEventListener('click', openApiSettings);
+  $('#connectionSettingsBtn').addEventListener('click', openApiSettings);
   $('#refreshAvailabilityBtn').addEventListener('click', () => {
     const title = allTitles()[currentIndex];
     const imdbID = currentMeta?.imdbID || allTitles()[currentIndex]?.imdbID;
@@ -958,7 +813,7 @@ function wireEvents() {
   $('#listSearch').addEventListener('input', renderHouseholdList);
   $('#listScope').addEventListener('change', renderHouseholdList);
   $('#aboutLink').addEventListener('click', event => { event.preventDefault(); $('#aboutDialog').showModal(); });
-  $('#apiSettingsForm').addEventListener('submit', event => {
+  $('#apiSettingsForm').addEventListener('submit', async event => {
     event.preventDefault();
     const previous = getApiSettings();
     saveApiSettings({
@@ -967,9 +822,22 @@ function wireEvents() {
       watchmodeKey: $('#watchmodeKeyInput').value.trim() || previous.watchmodeKey || '',
       llmUrl: $('#llmUrlInput').value.trim(),
       llmModel: $('#llmModelInput').value.trim(),
-      llmKey: $('#llmKeyInput').value.trim()
+      llmKey: $('#llmKeyInput').value.trim() || previous.llmKey || ''
     });
-    $('#apiSettingsMessage').textContent = 'Saved in this browser. Refresh the title or reopen Discover to use the new keys.';
+    const oldGithub = getGithubSettings();
+    const github = {
+      owner: $('#githubOwnerSettingsInput').value.trim(),
+      repo: $('#githubRepoSettingsInput').value.trim(),
+      branch: $('#githubBranchSettingsInput').value.trim(),
+      path: $('#githubPathSettingsInput').value.trim(),
+      token: $('#githubTokenSettingsInput').value.trim() || oldGithub.token || ''
+    };
+    saveGithubSettings(github);
+    $('#githubTokenSettingsInput').value = '';
+    $('#apiSettingsMessage').textContent = 'Settings saved in this browser. Checking the GitHub CSV…';
+    const connected = await connectGithub(github);
+    $('#apiSettingsMessage').textContent = connected ? 'Settings saved and the ratings CSV is connected.' : $('#connectMessage').textContent;
+    $('#apiSettingsDialog').close();
     if (activeTitleId) {
       const currentTitle = allTitles().find(title => title.id === activeTitleId);
       metadataCache.delete(activeTitleId);
@@ -981,70 +849,51 @@ function wireEvents() {
   });
   $('#clearApiSettingsBtn').addEventListener('click', () => {
     localStorage.removeItem(API_SETTINGS_KEY);
+    localStorage.removeItem(GITHUB_SETTINGS_KEY);
     localStorage.removeItem('two-takes-cache-metadata');
     localStorage.removeItem('two-takes-cache-availability');
-    ['tmdbTokenInput', 'omdbKeyInput', 'watchmodeKeyInput', 'llmUrlInput', 'llmModelInput', 'llmKeyInput'].forEach(id => { $(`#${id}`).value = ''; });
-    $('#apiSettingsMessage').textContent = 'Keys and cached metadata removed from this browser.';
+    ['tmdbTokenInput', 'omdbKeyInput', 'watchmodeKeyInput', 'llmUrlInput', 'llmModelInput', 'llmKeyInput', 'githubTokenSettingsInput'].forEach(id => { $(`#${id}`).value = ''; });
+    $('#apiSettingsDialog').close();
+    githubStore = null;
+    clearInterval(refreshTimer);
+    setView('auth');
+    $('#connectMessage').textContent = 'Saved keys and token removed from this browser.';
     metadataCache.clear();
     availabilityCache.clear();
-  });
-  $('#copyInviteBtn').addEventListener('click', async () => {
-    try { await navigator.clipboard.writeText($('#inviteCode').textContent); toast('Invite code copied.'); }
-    catch { toast('Select and copy the invite code.'); }
   });
   $$('.close-modal').forEach(button => button.addEventListener('click', () => button.closest('dialog').close()));
 }
 
 function openApiSettings() {
   const settings = getApiSettings();
+  const github = getGithubSettings();
   $('#tmdbTokenInput').value = settings.tmdbToken || '';
   $('#omdbKeyInput').value = settings.omdbKey || '';
   $('#watchmodeKeyInput').value = settings.watchmodeKey || '';
   $('#llmUrlInput').value = settings.llmUrl || '';
   $('#llmModelInput').value = settings.llmModel || '';
-  $('#llmKeyInput').value = settings.llmKey || '';
+  $('#llmKeyInput').value = '';
+  $('#githubOwnerSettingsInput').value = github.owner;
+  $('#githubRepoSettingsInput').value = github.repo;
+  $('#githubBranchSettingsInput').value = github.branch;
+  $('#githubPathSettingsInput').value = github.path;
+  $('#githubTokenSettingsInput').value = '';
   $('#apiSettingsMessage').textContent = '';
   $('#apiSettingsDialog').showModal();
 }
 
-function setAuthMode(mode) {
-  authMode = mode;
-  $('#loginTab').classList.toggle('active', mode === 'login');
-  $('#signupTab').classList.toggle('active', mode === 'signup');
-  $('#authSubmit').innerHTML = mode === 'login' ? 'Sign in <span>↗</span>' : 'Create account <span>↗</span>';
-  $('#passwordInput').autocomplete = mode === 'login' ? 'current-password' : 'new-password';
-  setMessage($('#authMessage'), '');
-}
-
 async function boot() {
   wireEvents();
-  try {
-    const { firebaseConfig } = await import(new URL('./firebase-config.js', import.meta.url).href);
-    app = initializeApp(firebaseConfig);
-    auth = getAuth(app);
-    firestore = getFirestore(app);
-    onAuthStateChanged(auth, async user => {
-      currentUser = user;
-      displayUser(user);
-      if (!user) {
-        stopHouseholdListeners();
-        householdId = null;
-        household = null;
-        setView('auth');
-      } else {
-        try { await startHousehold(user.uid); }
-        catch (error) {
-          setView('household');
-          setMessage($('#setupMessage'), error.message || 'Could not load your shared room.');
-        }
-      }
-    });
-  } catch (error) {
-    setView('auth');
-    setMessage($('#authMessage'), 'Firebase is not configured yet. Copy firebase-config.example.js to firebase-config.js and add your project settings.');
-    $('#authSubmit').disabled = true;
-    console.error(error);
-  }
+  const github = getGithubSettings();
+  $('#githubOwnerInput').value = github.owner;
+  $('#githubRepoInput').value = github.repo;
+  $('#githubBranchInput').value = github.branch;
+  $('#githubPathInput').value = github.path;
+  if (github.token) {
+    $('#connectMessage').textContent = 'Reconnecting to your GitHub ratings file…';
+    const connected = await connectGithub(github, { persist: false });
+    if (!connected) $('#githubTokenInput').focus();
+  } else setView('auth');
 }
 
 boot();

@@ -15,10 +15,7 @@
     <div class="grain" aria-hidden="true"></div>
     <header class="topbar">
       <a class="brand" href="#" aria-label="Two Takes home"><span class="brand-mark">2</span><span>two takes<span class="brand-period">.</span></span></a>
-      <div id="accountBar" class="account-bar hidden">
-        <span id="userEmail" class="muted"></span>
-        <button id="signOutBtn" class="quiet-button">Sign out</button>
-      </div>
+      <div id="accountBar" class="account-bar hidden"><span class="muted">GitHub CSV · <strong id="accountRepo"></strong></span><button id="connectionSettingsBtn" class="quiet-button">Settings</button></div>
     </header>
 
     <main id="appMain">
@@ -26,39 +23,20 @@
         <div class="intro-copy">
           <p class="eyebrow">YOUR SHARED SCREENING ROOM</p>
           <h1>Find the next<br /><em>great thing</em> to watch.</h1>
-          <p class="lede">Rate one title at a time. Your scores stay together, so the next pick gets smarter.</p>
+          <p class="lede">Rate one title at a time. Your scores live in one CSV in your GitHub repo, so both browsers see the same list.</p>
           <div class="intro-tags"><span>TV + film</span><span>real poster art</span><span>two opinions</span></div>
         </div>
         <div class="auth-card">
-          <div class="segmented" role="tablist" aria-label="Account action">
-            <button class="segment active" id="loginTab" role="tab">Sign in</button>
-            <button class="segment" id="signupTab" role="tab">Create account</button>
-          </div>
-          <form id="authForm">
-            <label>Email<input id="emailInput" type="email" autocomplete="email" required placeholder="you@example.com" /></label>
-            <label>Password<input id="passwordInput" type="password" autocomplete="current-password" minlength="6" required placeholder="At least 6 characters" /></label>
-            <button class="primary-button full" type="submit" id="authSubmit">Sign in <span>↗</span></button>
+          <p class="eyebrow">CONNECT YOUR CSV</p><h2 class="connect-title">One shared file.</h2>
+          <p class="connect-copy">Use a GitHub fine-grained token with access to this repository and <strong>Contents: Read and write</strong>. Paste the same token into both browsers. It is saved in this browser only.</p>
+          <form id="connectForm">
+            <div class="connect-fields"><label>GitHub username<input id="githubOwnerInput" value="nathanmelenbrink" autocomplete="username" required /></label><label>Repository<input id="githubRepoInput" value="two-takes" required /></label></div>
+            <div class="connect-fields"><label>Branch<input id="githubBranchInput" value="main" required /></label><label>CSV path<input id="githubPathInput" value="public/ratings.csv" required /></label></div>
+            <label>GitHub token<input id="githubTokenInput" type="password" autocomplete="off" placeholder="Paste your fine-grained token" /></label>
+            <button class="primary-button full" type="submit" id="connectButton">Connect to GitHub <span>↗</span></button>
           </form>
-          <p id="authMessage" class="form-message" aria-live="polite"></p>
+          <p id="connectMessage" class="form-message" aria-live="polite"></p>
         </div>
-      </section>
-
-      <section id="householdView" class="setup-wrap hidden">
-        <div class="setup-heading"><p class="eyebrow">ONE HOUSEHOLD, TWO SCORECARDS</p><h1>Make it yours.</h1><p class="lede">Create the shared room, or join one with an invite code.</p></div>
-        <div class="setup-grid">
-          <form id="createHouseholdForm" class="setup-card">
-            <span class="card-kicker">START A SHARED LIST</span><h2>Create your room</h2>
-            <label>Your name<input id="youNameInput" value="You" maxlength="32" required /></label>
-            <label>Partner's name<input id="jiNameInput" value="Ji" maxlength="32" required /></label>
-            <button class="primary-button full" type="submit">Create room <span>↗</span></button>
-          </form>
-          <form id="joinHouseholdForm" class="setup-card">
-            <span class="card-kicker">ALREADY HAVE AN INVITE?</span><h2>Join a room</h2>
-            <label>Invite code<input id="inviteInput" autocomplete="off" maxlength="16" placeholder="16 character code" required /></label>
-            <button class="secondary-button full" type="submit">Join room <span>↗</span></button>
-          </form>
-        </div>
-        <p id="setupMessage" class="form-message" aria-live="polite"></p>
       </section>
 
       <section id="quizView" class="hidden">
@@ -77,7 +55,7 @@
           </aside>
 
           <div class="content-area">
-            <div class="content-topline"><p class="eyebrow" id="pageEyebrow">YOUR NEXT TITLE</p><div class="top-actions"><span id="syncStatus" class="sync-status"><i></i>Synced</span><button id="inviteBtn" class="small-outline">Invite Ji</button></div></div>
+            <div class="content-topline"><p class="eyebrow" id="pageEyebrow">YOUR NEXT TITLE</p><div class="top-actions"><span id="syncStatus" class="sync-status"><i></i>Synced</span><button id="connectionSettingsBtnTop" class="small-outline">Settings</button></div></div>
 
             <section id="quizPage" class="page-panel">
               <div id="titleCard" class="title-layout">
@@ -126,15 +104,18 @@
               <div id="householdList" class="household-list"></div>
             </section>
 
-            <footer class="app-footer"><span>TMDb supplies poster art and plot text; OMDb supplies IMDb and Rotten Tomatoes scores.</span><button id="settingsBtn" class="text-action">API settings</button></footer>
+            <footer class="app-footer"><span>TMDb supplies poster art and plot text; OMDb supplies IMDb and Rotten Tomatoes scores.</span><button id="settingsBtn" class="text-action">Settings</button></footer>
           </div>
         </div>
       </section>
     </main>
 
-    <dialog id="inviteDialog" class="modal"><form method="dialog" class="modal-card"><button class="close-modal" aria-label="Close">×</button><p class="eyebrow">BRING IN YOUR OTHER VIEW</p><h2>Share this screening room.</h2><p>Have your partner create an account and join with this one-time code.</p><div id="inviteCode" class="invite-code">••••••••••••••••</div><button id="copyInviteBtn" type="button" class="secondary-button full">Copy invite code</button><p class="modal-foot">The code can be used once and expires after seven days.</p></form></dialog>
-    <dialog id="aboutDialog" class="modal"><form method="dialog" class="modal-card about-card"><button class="close-modal" aria-label="Close">×</button><p class="eyebrow">ABOUT THE DATA</p><h2>Sources & limits</h2><p>TMDb supplies real movie and TV poster artwork and plot text. IMDb and Rotten Tomatoes scores come from OMDb when available. Missing posters or scores appear as “—” or “poster unavailable.”</p><p>Streaming providers, availability links and genre discovery are returned by Watchmode. Availability can change; confirm in the streaming app before you settle in.</p><p>Your scores are stored in your Firebase project’s free Spark database. The site works without server-side code. API keys are entered separately in each browser and sent directly to the data provider; anyone with browser access can inspect them. For private keys, run a small proxy on your home server.</p><div class="source-links"><a href="https://www.themoviedb.org/" target="_blank" rel="noreferrer"><img class="tmdb-logo" src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_long_2-9665a76b1ae401a510ec1e0ca40ddcb3b0cfe45f1d51b77a308fea0845885648.svg" alt="TMDB logo" /></a><a href="https://www.omdbapi.com/" target="_blank" rel="noreferrer">OMDb API</a><a href="https://api.watchmode.com/" target="_blank" rel="noreferrer">Watchmode</a><a href="https://firebase.google.com/" target="_blank" rel="noreferrer">Firebase</a></div><p class="modal-foot">This product uses the TMDB API but is not endorsed or certified by TMDB. OMDb content is CC BY-NC 4.0. Poster images and availability are provided by their respective sources.</p></form></dialog>
-    <dialog id="apiSettingsDialog" class="modal"><form id="apiSettingsForm" class="modal-card about-card"><button type="button" class="close-modal" aria-label="Close">×</button><p class="eyebrow">BROWSER-ONLY API SETTINGS</p><h2>Connect title data.</h2><p>These keys stay in this browser’s local storage. The browser sends them directly to the selected data provider; anyone with access to this browser can inspect them. The site code never stores them in GitHub.</p><label>TMDb API read access token<input id="tmdbTokenInput" type="password" autocomplete="off" placeholder="Optional: real poster art and plot text" /></label><label>OMDb API key<input id="omdbKeyInput" type="password" autocomplete="off" placeholder="Optional: IMDb and Rotten Tomatoes scores" /></label><label>Watchmode API key<input id="watchmodeKeyInput" type="password" autocomplete="off" placeholder="Optional: availability and service discovery" /></label><label>LLM-compatible endpoint (optional)<input id="llmUrlInput" type="url" autocomplete="off" placeholder="https://api.openai.com/v1" /></label><label>Model name<input id="llmModelInput" autocomplete="off" placeholder="Provider model name" /></label><label>LLM API key (optional)<input id="llmKeyInput" type="password" autocomplete="off" placeholder="Leave blank to copy a prompt instead" /></label><button class="primary-button full" type="submit">Save in this browser <span>↗</span></button><button id="clearApiSettingsBtn" type="button" class="text-action">Forget keys stored in this browser</button><p id="apiSettingsMessage" class="modal-foot" aria-live="polite"></p></form></dialog>
+    <dialog id="aboutDialog" class="modal"><form method="dialog" class="modal-card about-card"><button class="close-modal" aria-label="Close">×</button><p class="eyebrow">ABOUT THE DATA</p><h2>Sources & limits</h2><p>TMDb supplies real movie and TV poster artwork and plot text. IMDb and Rotten Tomatoes scores come from OMDb when available. Missing posters or scores appear as “—” or “poster unavailable.”</p><p>Streaming providers, availability links and genre discovery are returned by Watchmode. Availability can change; confirm in the streaming app before you settle in.</p><p>Your shared scores are stored in public/ratings.csv in your GitHub repository. The GitHub token is saved in this browser’s local storage and is never written to the repo. The optional title-data keys are also saved locally and sent directly to their providers.</p><div class="source-links"><a href="https://www.themoviedb.org/" target="_blank" rel="noreferrer"><img class="tmdb-logo" src="https://www.themoviedb.org/assets/2/v4/logos/v2/blue_long_2-9665a76b1ae401a510ec1e0ca40ddcb3b0cfe45f1d51b77a308fea0845885648.svg" alt="TMDB logo" /></a><a href="https://www.omdbapi.com/" target="_blank" rel="noreferrer">OMDb API</a><a href="https://api.watchmode.com/" target="_blank" rel="noreferrer">Watchmode</a><a href="https://docs.github.com/en/rest/repos/contents" target="_blank" rel="noreferrer">GitHub Contents API</a></div><p class="modal-foot">This product uses the TMDB API but is not endorsed or certified by TMDB. OMDb content is CC BY-NC 4.0. Poster images and availability are provided by their respective sources.</p></form></dialog>
+    <dialog id="apiSettingsDialog" class="modal"><form id="apiSettingsForm" class="modal-card about-card settings-card"><button type="button" class="close-modal" aria-label="Close">×</button><p class="eyebrow">BROWSER-ONLY SETTINGS</p><h2>Connection settings.</h2>
+      <p>The token stays in this browser’s local storage. The app uses it to update only the repository/path below through GitHub’s Contents API. Your score CSV itself is public because the repo is public.</p>
+      <div class="settings-section"><p class="eyebrow">GITHUB CSV</p><div class="connect-fields"><label>Owner<input id="githubOwnerSettingsInput" required /></label><label>Repository<input id="githubRepoSettingsInput" required /></label></div><div class="connect-fields"><label>Branch<input id="githubBranchSettingsInput" required /></label><label>CSV path<input id="githubPathSettingsInput" required /></label></div><label>GitHub token<input id="githubTokenSettingsInput" type="password" autocomplete="off" placeholder="Leave blank to keep the saved token" /></label></div>
+      <div class="settings-section"><p class="eyebrow">OPTIONAL TITLE DATA</p><label>TMDb API read access token<input id="tmdbTokenInput" type="password" autocomplete="off" placeholder="Real poster art and plot text" /></label><label>OMDb API key<input id="omdbKeyInput" type="password" autocomplete="off" placeholder="IMDb and Rotten Tomatoes scores" /></label><label>Watchmode API key<input id="watchmodeKeyInput" type="password" autocomplete="off" placeholder="Availability and service discovery" /></label><label>LLM-compatible endpoint (optional)<input id="llmUrlInput" type="url" autocomplete="off" placeholder="https://api.openai.com/v1" /></label><label>Model name<input id="llmModelInput" autocomplete="off" placeholder="Provider model name" /></label><label>LLM API key (optional)<input id="llmKeyInput" type="password" autocomplete="off" placeholder="Leave blank to keep saved key or use clipboard prompt" /></label></div>
+      <button class="primary-button full" type="submit">Save settings <span>↗</span></button><button id="clearApiSettingsBtn" type="button" class="text-action">Forget all settings and GitHub token in this browser</button><p id="apiSettingsMessage" class="modal-foot" aria-live="polite"></p></form></dialog>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
     <script type="module" src="./app.js"></script>

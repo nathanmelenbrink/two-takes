@@ -1,86 +1,75 @@
-# Two Takes — setup
+# Two Takes — GitHub-only setup
 
-This version has **no paid Firebase dependency**. GitHub Pages serves the static interface. Firebase Spark supplies sign-in and the shared score database directly from the browser; no server-side functions or billing account are used.
+This version uses **one public repository** for the app and the shared score file. GitHub Pages hosts the app; `public/ratings.csv` is the database. No Firebase project, billing plan, home server, or second repo is involved.
 
-## 1. Create the free Firebase project
+## 1. Create the one repo
 
-1. In [Firebase Console](https://console.firebase.google.com/), create a project and keep it on **Spark**. Do not link a billing account.
-2. Open **Authentication → Get started → Sign-in method** and enable **Email/Password**.
-3. Open **Firestore Database → Create database** and create the database in production mode.
-4. In **Project settings → General → Your apps**, register a web app and copy the Firebase configuration.
-5. In **Authentication → Settings → Authorized domains**, add your GitHub Pages host, such as `your-name.github.io`. Add a custom domain here too if you use one.
+1. Sign in as `nathanmelenbrink` and open [github.com/new](https://github.com/new).
+2. Set **Owner** to `nathanmelenbrink`, **Repository name** to `two-takes`, and choose **Public**.
+3. Leave **Add a README**, `.gitignore`, and license unchecked because this project already contains those files. Click **Create repository**.
 
-Cloud Firestore's free quota includes 1 GiB stored data, 50,000 document reads/day, 20,000 writes/day and 10 GiB/month transfer. On Spark, if a free quota is exceeded, that product is disabled for the rest of the billing period; it does not silently charge a card. This small household app should use very little quota.
+## 2. Put this project in that repo
 
-## 2. Add the public Firebase web config
-
-Copy `public/firebase-config.example.js` to `public/firebase-config.js` and replace the placeholder values with the web app config from Firebase Console.
-
-The Firebase web config is meant to be present in browser code; it is not a server secret. Access is controlled by Authentication and the included Firestore rules. The rules allow a room's two signed-in accounts to read and write that room's scores and reject other access.
-
-## 3. Deploy the Firestore rules
-
-Install the Firebase CLI once, sign in, and deploy only the rules to your Firebase project:
+Download and unzip the project package. From a terminal opened in the extracted project folder, run these commands (the GitHub repository must still be empty):
 
 ```sh
-npm install --global firebase-tools
-firebase login
-firebase deploy --project YOUR_FIREBASE_PROJECT_ID --only firestore:rules
+git init -b main
+git add .
+git commit -m "Add Two Takes app"
+git remote add origin https://github.com/nathanmelenbrink/two-takes.git
+git push -u origin main
 ```
 
-This does not deploy Functions and does not require Blaze. You can also paste `firestore.rules` into **Firestore Database → Rules** and publish them in the Firebase Console.
+If Git asks you to sign in, complete the browser sign-in flow. This is your normal GitHub account sign-in; it is separate from the token the app uses to save ratings.
 
-## 4. Publish on GitHub Pages
+## 3. Turn on Pages
 
-GitHub Pages serves static files; this app does not need a custom web server because Firebase's web SDK talks to Authentication and Firestore from the browser.
+1. In `nathanmelenbrink/two-takes`, open **Settings**. If the tab is under the `…` menu, open that menu and choose **Settings**.
+2. In the left sidebar under **Code and automation**, choose **Pages**.
+3. Under **Build and deployment → Source**, select **GitHub Actions**. Save if GitHub shows a Save button.
+4. Open the **Actions** tab. The included **Publish Two Takes to GitHub Pages** workflow should run after the first push. When it completes green, return to **Settings → Pages** and open the published URL. It will usually be `https://nathanmelenbrink.github.io/two-takes/`.
 
-1. Create a **public** GitHub repository if your account is on GitHub Free.
-2. Add the project files, including `public/firebase-config.js` and `.github/workflows/pages.yml`, then push to the `main` branch.
-3. In the repository, open **Settings → Pages** and set **Build and deployment → Source** to **GitHub Actions**.
-4. The included workflow publishes the `public/` directory. When it finishes, open the URL shown in the Pages settings.
+The workflow publishes only `public/`. It ignores commits that change only `public/ratings.csv`, so recording scores does not redeploy the site. The app fetches the latest CSV from GitHub’s API instead of relying on the older copy in a Pages build.
 
-GitHub Free requires a public repository for Pages. That makes the app's source and Firebase web config visible; it does not publish your room data. Firebase rules still control database access. If you want the site source kept private, use GitHub Pro or host the static files on your own Apache server.
+## 4. Make the one repo token
 
-## 5. Use the room
+While signed in as `nathanmelenbrink`:
 
-1. Create an account with your email and a password.
-2. Create a room. It will show a one-time 16-character invite code, valid for seven days.
-3. Your wife signs in with a separate account and joins with that code.
-4. For each title, each person chooses **Not seen** or a score from 0 to 10. Ratings sync automatically; a title returns only while someone has not answered.
-5. Use **Export scores CSV** whenever you want a recommendation file.
+1. Click your profile picture → **Settings**.
+2. In the left sidebar, choose **Developer settings** → **Personal access tokens** → **Fine-grained tokens** → **Generate new token**.
+3. Give it a name such as `Two Takes ratings`. Choose an expiration you are comfortable with.
+4. Set **Resource owner** to `nathanmelenbrink`.
+5. Under **Repository access**, choose **Only select repositories**, then select `two-takes`.
+6. Under **Repository permissions**, set **Contents** to **Read and write**. Leave other permissions at **No access**. Generate and copy the token. GitHub displays the full value once.
 
-A small set of numeric scores already shared in the conversation is seeded into each newly created room. Other titles start unanswered.
+Open the Pages app. The connection card should already say owner `nathanmelenbrink`, repo `two-takes`, branch `main`, file `public/ratings.csv`. Paste the token and click **Connect to GitHub**. Use that same token once in the browser Ji will use; it is saved separately in each browser’s local storage.
 
-## 6. Optional title data and streaming keys
+Each rating saves a commit to the CSV. The app checks for new changes about every 12 seconds, and retries if two saves race. Your website code remains public; as you wanted, the ratings CSV is public too. The token is not in the repo or CSV. Anyone who has the token can edit this repo, so keep it in the browser and do not paste it into a commit, chat, or screenshot.
 
-The quiz works without these keys; the corresponding metadata or discovery feature stays unavailable until a key is entered under **API settings**. Keys are saved in that browser's local storage and must be entered separately on each device.
+## 5. Use it
 
-- **TMDb:** request an API key from your [TMDb account settings](https://www.themoviedb.org/settings/api) and enter the **API Read Access Token** under API settings. It supplies the real movie/TV poster art and plot description. The TMDb API is free for non-commercial use with attribution; the app includes the required logo and notice in About.
-- **OMDb:** request the free key at [omdbapi.com/apikey.aspx](https://www.omdbapi.com/apikey.aspx). The free key limit is 1,000 requests/day. OMDb supplies IMDb and Rotten Tomatoes scores when available, and can serve as a fallback for plot/poster data. OMDb states its content is CC BY-NC 4.0; attribution is shown in About.
-- **Watchmode:** request a [Developer key](https://api.watchmode.com/requestApiKey/). The free tier provides 2,500 credits/month for non-commercial use, supports up to three countries, and requires visible attribution. Pick the US region for this setup. It can show current availability and subscription/rental/purchase sources; its free plan does not include full release/change feeds for newly added titles.
+- For each show or film, either person can click **Not seen** or choose a score from **0–10**. A title stays in the quiz until both have answered.
+- Click **Next title** to continue. **Our list** shows existing responses; **Export scores CSV** downloads a spreadsheet.
+- In **Discover**, filter current Watchmode catalog results by service and genre, then add candidates to the quiz. Rental/purchase rows remain labeled separately.
+- **Settings** includes optional API keys for real poster art/plots (TMDb), IMDb/Rotten Tomatoes ratings (OMDb), current streaming lookup (Watchmode), and direct LLM calls. Leave the LLM key blank to copy a recommendation prompt for any model.
 
-These keys are not committed to the repository. They are still sent from the browser to their provider, so a person using that browser can inspect them. For a small private household this may be acceptable; for keys you want to keep private, use a home-server proxy.
+## Optional provider keys
 
-AI ranking is optional. With no LLM key, **Get AI picks** copies a prompt containing the selected candidates and a compact summary of your scores. You can paste it into a model you already use. If you enter an API key, that model provider may charge for its requests.
+- **TMDb:** get an API Read Access Token from [TMDb account settings](https://www.themoviedb.org/settings/api). It provides real title posters and plot text when found.
+- **OMDb:** request a key at [omdbapi.com/apikey.aspx](https://www.omdbapi.com/apikey.aspx). It supplies IMDb and Rotten Tomatoes scores where available.
+- **Watchmode:** request a key at [Watchmode](https://api.watchmode.com/requestApiKey/) for current availability and discovery.
+- **LLM:** enter an OpenAI-compatible endpoint, model, and key, or leave the key blank and paste the copied prompt into your preferred model.
 
-## Home-server option
+These optional keys are stored in the browser’s local storage and sent directly to their providers when used. Metadata, ratings, or streaming sources may be missing; availability can change.
 
-There are two different meanings of “self-host.”
+## Troubleshooting
 
-### Host only the page on your Ubuntu/Apache server
+- **404 when connecting:** check that the repo is public, the path is exactly `public/ratings.csv`, and branch is `main`. The repo contents must be pushed before the app can connect.
+- **401:** token is expired, revoked, or copied incorrectly. Generate a replacement and enter it under **Settings**.
+- **403:** verify the token’s resource owner, selected repo, and **Contents: Read and write** permission.
+- **Ji’s browser cannot save:** enter the same repo-owner token on that browser; the token is saved separately there.
+- **GitHub Pages is blank or 404:** check **Settings → Pages** says **GitHub Actions**, then check **Actions → Publish Two Takes to GitHub Pages** for a failed run.
 
-This is easy: Apache can serve the `public/` directory as static files, while Firebase Spark continues to handle login and shared scores. No Node server is needed. It does not make the OMDb/Watchmode keys private, because they are still entered in each browser.
+## How this works
 
-### Own the database and keep API keys on the server
-
-That requires replacing the Firebase data/auth calls with a small Node.js API and SQLite database, then putting the API keys in server environment variables. It is a modest but real backend change: roughly one evening for this app, plus time to configure and check access away from home. It is not a Firebase checkbox.
-
-Your existing Ubuntu/Apache and Cloudflare Tunnel setup already covers the main pieces, and the tunnel avoids port-forwarding through Starlink's CGNAT. The careful route would use a **new hostname** for this app, leave the Seafile hostname untouched, run the service on localhost under `systemd` (no Docker required), reverse-proxy it through Apache, then add the new hostname to the tunnel. If you want that version, I can adapt the project to SQLite and give you exact commands against your server layout.
-
-## Data and service limits
-
-- TMDb poster art and plot descriptions, OMDb ratings, and OMDb fallback data may be missing for a title.
-- Watchmode availability is a snapshot, not a guarantee; confirm in the streaming service before watching.
-- “Released in the last year” filters by a title's original release date. Watchmode's free plan does not supply full recently-added-to-service feeds.
-- Rental/purchase services are labeled separately from subscription and free sources.
-- Use only a public GitHub repository you are comfortable having visible. The app sends room data only to your Firebase project and sends API keys to the selected data provider when you request that data.
+The GitHub Contents API returns the CSV contents and its current file SHA. To save, the app submits the edited CSV with that SHA; if another save lands first, it rereads the latest file and reapplies the change before retrying. GitHub’s API accepts base64-encoded file content and requires the current SHA to update an existing file.
