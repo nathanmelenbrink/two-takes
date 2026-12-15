@@ -1,5 +1,15 @@
 import { uniqueCatalog } from './catalog.js';
-import { GitHubCsvStore, csvRowToTitle } from './github-store.js';
+import * as store from './firebase-store.js';
+
+const csvRowToTitle = row => ({
+  id: row.id,
+  title: row.title,
+  year: row.year ? Number(row.year) || null : null,
+  kind: row.kind === 'movie' ? 'movie' : 'series',
+  genres: String(row.genres || '').split('|').filter(Boolean),
+  imdbID: row.imdbID || null,
+  watchmodeID: row.watchmodeID ? Number(row.watchmodeID) || null : null
+});
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -12,22 +22,12 @@ const toast = message => {
 };
 const stableId = (kind, title, year) => `${kind}-${String(title).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}-${year || 'na'}`;
 const API_SETTINGS_KEY = 'two-takes-api-settings-v1';
-const GITHUB_SETTINGS_KEY = 'two-takes-github-settings-v1';
-const DEFAULT_GITHUB_SETTINGS = { owner: 'nathanmelenbrink', repo: 'two-takes', branch: 'main', path: 'public/ratings.csv' };
-let githubStore = null;
-let refreshTimer = null;
-let refreshingCsv = false;
-let refreshPromise = null;
+const POSITION_KEY = 'two-takes-position-v1';
 const getApiSettings = () => {
   try { return JSON.parse(localStorage.getItem(API_SETTINGS_KEY) || '{}'); }
   catch { return {}; }
 };
 const saveApiSettings = settings => localStorage.setItem(API_SETTINGS_KEY, JSON.stringify(settings));
-const getGithubSettings = () => {
-  try { return { ...DEFAULT_GITHUB_SETTINGS, ...JSON.parse(localStorage.getItem(GITHUB_SETTINGS_KEY) || '{}') }; }
-  catch { return { ...DEFAULT_GITHUB_SETTINGS }; }
-};
-const saveGithubSettings = settings => localStorage.setItem(GITHUB_SETTINGS_KEY, JSON.stringify({ ...DEFAULT_GITHUB_SETTINGS, ...settings }));
 const getCache = (key, titleId) => {
   try {
     const entry = JSON.parse(localStorage.getItem(`two-takes-cache-${key}`) || '{}')[titleId];
@@ -143,9 +143,7 @@ function setMessage(node, message, error = true) {
 }
 
 function setView(view) {
-  $('#authView').classList.toggle('hidden', view !== 'auth');
   $('#quizView').classList.toggle('hidden', view !== 'app');
-  $('#accountBar').classList.toggle('hidden', view !== 'app');
 }
 
 function setPage(page) {
@@ -204,7 +202,10 @@ function getNextPending(fromIndex, direction = 1) {
 
 async function persistIndex(index) {
   currentIndex = index;
+  const title = allTitles()[index];
+  if (title) localStorage.setItem(POSITION_KEY, title.id);
   renderQuiz();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 async function navigateNext(direction = 1) {
@@ -238,21 +239,20 @@ function renderPeopleScores(title) {
       <div class="score-buttons">${Array.from({ length: 11 }, (_, number) => `<button class="score-button ${score === number ? 'selected' : ''}" data-person="${person}" data-score="${number}" aria-label="${escapeHtml(personName(person))}: ${number} out of 10" aria-pressed="${score === number}">${number}</button>`).join('')}</div>
     </div>`;
   }).join('');
-  container.querySelectorAll('[data-action="not-seen"]').forEach(button => button.addEventListener('click', () => saveRating(title, button.dataset.person, 'not_seen')));
-  container.querySelectorAll('[data-score]').forEach(button => button.addEventListener('click', () => saveRating(title, button.dataset.person, 'rated', Number(button.dataset.score))));
+  container.querySelectorAll('[data-action="not-seen"]').forEach(button => button.addEventListener('click', () => button.classList.contains('selected') ? clearRating(title, button.dataset.person) : saveRating(title, button.dataset.person, 'not_seen')));
+  container.querySelectorAll('[data-score]').forEach(button => button.addEventListener('click', () => button.classList.contains('selected') ? clearRating(title, button.dataset.person) : saveRating(title, button.dataset.person, 'rated', Number(button.dataset.score))));
 }
 
-async function saveRating(title, person, status, score) {
-  if (!githubStore) { toast('Connect the GitHub ratings file first.'); return; }
-  $('#syncStatus').innerHTML = '<i></i>Saving…';
-  try {
-    await githubStore.saveRating(title, person, status, score);
-    await refreshGitHubData({ force: true });
-    toast(`${personName(person)}: ${status === 'not_seen' ? 'marked not seen' : `saved ${score}/10`}`);
-  } catch (error) {
+// Firestore applies the write locally right away (the UI updates instantly) and syncs in the background.
+function saveRating(title, person, status, score) {
+  store.saveRating(title, person, status, score).catch(error => {
     $('#syncStatus').innerHTML = '<i></i>Save failed';
-    toast(error.message || 'Could not save to GitHub.');
-  }
+    toast(error.message || 'Could not save.');
+  });
+}
+
+function clearRating(title, person) {
+  store.clearRating(title, person).catch(error => toast(error.message || 'Could not clear.'));
 }
 
 function setPoster(url, title) {
@@ -617,9 +617,7 @@ async function addTitleToQuiz(id) {
   if (!item) return;
   const title = { id: item.id, title: item.title, year: item.year || null, kind: item.kind, genres: item.genres || [], imdbID: item.imdbID || null, watchmodeID: item.watchmodeID || null };
   try {
-    if (!githubStore) throw new Error('Connect the GitHub ratings file first.');
-    await githubStore.addTitle(title);
-    await refreshGitHubData({ force: true });
+    await store.addTitle(title);
     const index = allTitles().findIndex(existing => existing.id === item.id);
     await persistIndex(Math.max(0, index));
     setPage('quiz');
@@ -724,81 +722,38 @@ function applyCsvRows(rows) {
   if (activePage === 'list') renderHouseholdList();
 }
 
-async function refreshGitHubData({ force = false } = {}) {
-  if (!githubStore) return;
-  if (refreshingCsv) {
-    await refreshPromise;
-    if (force) return refreshGitHubData();
-    return;
-  }
-  refreshingCsv = true;
-  refreshPromise = (async () => {
-    try {
-      const result = await githubStore.read();
-      applyCsvRows(result.rows);
-      $('#syncStatus').innerHTML = '<i></i>Saved to GitHub';
-    } finally {
-      refreshingCsv = false;
-      refreshPromise = null;
-    }
-  })();
-  return refreshPromise;
-}
-
-async function connectGithub(settings, { persist = true } = {}) {
-  const config = { ...DEFAULT_GITHUB_SETTINGS, ...settings };
-  if (!config.token) { $('#connectMessage').textContent = 'Paste the GitHub token to connect.'; return false; }
-  if (!/^[A-Za-z0-9_.-]+$/.test(config.owner) || !/^[A-Za-z0-9_.-]+$/.test(config.repo)) { $('#connectMessage').textContent = 'Enter a valid GitHub owner and repository name.'; return false; }
-  if (!config.branch || !config.path || config.path.startsWith('/')) { $('#connectMessage').textContent = 'Enter a branch and a repository-relative CSV path.'; return false; }
-  githubStore = new GitHubCsvStore(config);
-  $('#connectMessage').textContent = 'Connecting to the CSV in GitHub…';
-  $('#connectButton').disabled = true;
-  try {
-    const result = await githubStore.read();
-    if (persist) saveGithubSettings(config);
-    applyCsvRows(result.rows);
-    $('#householdLabel').textContent = `${config.owner}/${config.repo}`;
-    $('#accountRepo').textContent = `${config.owner}/${config.repo}`;
-    $('#syncStatus').innerHTML = '<i></i>Saved to GitHub';
-    $('#connectMessage').textContent = '';
-    setView('app');
-    setPage(activePage);
-    if (!metadataCache.size) loadReferenceData();
-    clearInterval(refreshTimer);
-    refreshTimer = setInterval(() => {
-      if (!document.hidden) refreshGitHubData().catch(error => { $('#syncStatus').innerHTML = '<i></i>Offline'; console.warn(error); });
-    }, 12000);
-    return true;
-  } catch (error) {
-    githubStore = null;
-    $('#connectMessage').textContent = error.message || 'Could not connect to the GitHub CSV.';
-    setView('auth');
-    return false;
-  } finally {
-    $('#connectButton').disabled = false;
-  }
+let firstSnapshot = true;
+function connectStore() {
+  setView('app');
+  setPage(activePage);
+  store.subscribe((rows, { pending, fromCache }) => {
+    if (firstSnapshot) {
+      firstSnapshot = false;
+      const savedId = localStorage.getItem(POSITION_KEY);
+      applyCsvRows(rows);
+      const index = allTitles().findIndex(title => title.id === savedId);
+      if (index >= 0) currentIndex = index;
+      if (isTitleComplete(allTitles()[currentIndex] || {})) {
+        const next = getNextPending(currentIndex, 1);
+        if (next >= 0) currentIndex = next;
+      }
+      renderQuiz();
+    } else applyCsvRows(rows);
+    $('#syncStatus').innerHTML = pending ? '<i></i>Saving…' : fromCache ? '<i></i>Offline' : '<i></i>Synced';
+  }, error => {
+    $('#syncStatus').innerHTML = '<i></i>Sync error';
+    toast(error.message || 'Could not reach the database.');
+  });
 }
 
 function wireEvents() {
-  $('#connectForm').addEventListener('submit', async event => {
-    event.preventDefault();
-    const previous = getGithubSettings();
-    const token = $('#githubTokenInput').value.trim() || previous.token || '';
-    const connected = await connectGithub({
-      owner: $('#githubOwnerInput').value.trim(),
-      repo: $('#githubRepoInput').value.trim(),
-      branch: $('#githubBranchInput').value.trim(),
-      path: $('#githubPathInput').value.trim(),
-      token
-    });
-    if (connected) $('#githubTokenInput').value = '';
-  });
   $('#nextBtn').addEventListener('click', () => navigateNext(1));
   $('#prevBtn').addEventListener('click', () => navigateNext(-1));
   $('#completeDiscoverBtn').addEventListener('click', () => setPage('discover'));
   $('#exportBtn').addEventListener('click', exportScores);
   $('#settingsBtn').addEventListener('click', openApiSettings);
   $('#connectionSettingsBtn').addEventListener('click', openApiSettings);
+  $('#connectionSettingsBtnTop').addEventListener('click', openApiSettings);
   $('#refreshAvailabilityBtn').addEventListener('click', () => {
     const title = allTitles()[currentIndex];
     const imdbID = currentMeta?.imdbID || allTitles()[currentIndex]?.imdbID;
@@ -824,20 +779,8 @@ function wireEvents() {
       llmModel: $('#llmModelInput').value.trim(),
       llmKey: $('#llmKeyInput').value.trim() || previous.llmKey || ''
     });
-    const oldGithub = getGithubSettings();
-    const github = {
-      owner: $('#githubOwnerSettingsInput').value.trim(),
-      repo: $('#githubRepoSettingsInput').value.trim(),
-      branch: $('#githubBranchSettingsInput').value.trim(),
-      path: $('#githubPathSettingsInput').value.trim(),
-      token: $('#githubTokenSettingsInput').value.trim() || oldGithub.token || ''
-    };
-    saveGithubSettings(github);
-    $('#githubTokenSettingsInput').value = '';
-    $('#apiSettingsMessage').textContent = 'Settings saved in this browser. Checking the GitHub CSV…';
-    const connected = await connectGithub(github);
-    $('#apiSettingsMessage').textContent = connected ? 'Settings saved and the ratings CSV is connected.' : $('#connectMessage').textContent;
     $('#apiSettingsDialog').close();
+    toast('Settings saved in this browser.');
     if (activeTitleId) {
       const currentTitle = allTitles().find(title => title.id === activeTitleId);
       metadataCache.delete(activeTitleId);
@@ -849,15 +792,11 @@ function wireEvents() {
   });
   $('#clearApiSettingsBtn').addEventListener('click', () => {
     localStorage.removeItem(API_SETTINGS_KEY);
-    localStorage.removeItem(GITHUB_SETTINGS_KEY);
     localStorage.removeItem('two-takes-cache-metadata');
     localStorage.removeItem('two-takes-cache-availability');
-    ['tmdbTokenInput', 'omdbKeyInput', 'watchmodeKeyInput', 'llmUrlInput', 'llmModelInput', 'llmKeyInput', 'githubTokenSettingsInput'].forEach(id => { $(`#${id}`).value = ''; });
+    ['tmdbTokenInput', 'omdbKeyInput', 'watchmodeKeyInput', 'llmUrlInput', 'llmModelInput', 'llmKeyInput'].forEach(id => { $(`#${id}`).value = ''; });
     $('#apiSettingsDialog').close();
-    githubStore = null;
-    clearInterval(refreshTimer);
-    setView('auth');
-    $('#connectMessage').textContent = 'Saved keys and token removed from this browser.';
+    toast('Saved keys removed from this browser.');
     metadataCache.clear();
     availabilityCache.clear();
   });
@@ -866,34 +805,20 @@ function wireEvents() {
 
 function openApiSettings() {
   const settings = getApiSettings();
-  const github = getGithubSettings();
   $('#tmdbTokenInput').value = settings.tmdbToken || '';
   $('#omdbKeyInput').value = settings.omdbKey || '';
   $('#watchmodeKeyInput').value = settings.watchmodeKey || '';
   $('#llmUrlInput').value = settings.llmUrl || '';
   $('#llmModelInput').value = settings.llmModel || '';
   $('#llmKeyInput').value = '';
-  $('#githubOwnerSettingsInput').value = github.owner;
-  $('#githubRepoSettingsInput').value = github.repo;
-  $('#githubBranchSettingsInput').value = github.branch;
-  $('#githubPathSettingsInput').value = github.path;
-  $('#githubTokenSettingsInput').value = '';
   $('#apiSettingsMessage').textContent = '';
   $('#apiSettingsDialog').showModal();
 }
 
-async function boot() {
+function boot() {
   wireEvents();
-  const github = getGithubSettings();
-  $('#githubOwnerInput').value = github.owner;
-  $('#githubRepoInput').value = github.repo;
-  $('#githubBranchInput').value = github.branch;
-  $('#githubPathInput').value = github.path;
-  if (github.token) {
-    $('#connectMessage').textContent = 'Reconnecting to your GitHub ratings file…';
-    const connected = await connectGithub(github, { persist: false });
-    if (!connected) $('#githubTokenInput').focus();
-  } else setView('auth');
+  connectStore();
+  if (getApiSettings().watchmodeKey) loadReferenceData();
 }
 
 boot();
