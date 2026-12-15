@@ -107,8 +107,16 @@ async function fetchTmdbMetadata(title) {
   const normalize = value => String(value || '').normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
   const match = results.find(item => normalize(item.title || item.name) === normalize(title.title)) || results[0];
   if (!match) return null;
+  let trailerKey = null;
+  try {
+    const videos = (await tmdbGet(`${media}/${match.id}/videos`, { language: 'en-US' })).results || [];
+    const youtube = videos.filter(video => video.site === 'YouTube');
+    const rank = video => (video.type === 'Trailer' ? 0 : video.type === 'Teaser' ? 2 : 4) + (video.official ? 0 : 1);
+    trailerKey = youtube.sort((a, b) => rank(a) - rank(b))[0]?.key || null;
+  } catch {}
   return {
     tmdbId: match.id,
+    trailerKey,
     poster: match.poster_path ? `https://image.tmdb.org/t/p/w500${match.poster_path}` : null,
     plot: match.overview && match.overview.trim() ? match.overview : null
   };
@@ -274,6 +282,20 @@ function setPoster(url, title) {
   image.alt = `${title || 'Title'} poster artwork`;
 }
 
+function renderTrailer(meta, title) {
+  const box = $('#trailerBox');
+  const key = meta?.trailerKey;
+  if (!key || !/^[\w-]{6,20}$/.test(key)) {
+    const query = encodeURIComponent(`${title.title} ${title.year || ''} official trailer`);
+    box.innerHTML = `<a class="trailer-search" href="https://www.youtube.com/results?search_query=${query}" target="_blank" rel="noreferrer">▶ Search YouTube for the trailer</a>`;
+    return;
+  }
+  box.innerHTML = `<button class="trailer-thumb" aria-label="Play trailer for ${escapeHtml(title.title)}"><img src="https://i.ytimg.com/vi/${key}/hqdefault.jpg" alt="" loading="lazy" /><span class="trailer-play">▶</span><span class="trailer-label">Play trailer</span></button>`;
+  box.querySelector('button').addEventListener('click', () => {
+    box.innerHTML = `<div class="trailer-frame"><iframe src="https://www.youtube-nocookie.com/embed/${key}?autoplay=1&rel=0&playsinline=1" title="${escapeHtml(title.title)} trailer" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe></div>`;
+  });
+}
+
 function renderMetadata(meta, title) {
   currentMeta = meta;
   const genres = meta?.genres?.length ? meta.genres : title.genres || [];
@@ -282,6 +304,7 @@ function renderMetadata(meta, title) {
   $('#imdbScore').textContent = meta?.imdbRating ? `${meta.imdbRating}/10` : '—';
   $('#rtScore').textContent = meta?.rottenTomatoes || '—';
   setPoster(meta?.poster, title.title);
+  renderTrailer(meta, title);
   const imdbID = meta?.imdbID || title.imdbID;
   if (imdbID) loadAvailability(title, imdbID);
   else renderAvailability(null);
@@ -298,8 +321,9 @@ async function loadMetadata(title) {
   $('#imdbScore').textContent = '—';
   $('#rtScore').textContent = '—';
   setPoster(null, '');
+  $('#trailerBox').innerHTML = '';
   renderAvailability(null, 'Checking current US services…');
-  const saved = getCache('metadata', title.id);
+  const saved = getCache('metadata-v2', title.id);
   if (saved) {
     metadataCache.set(title.id, saved);
     renderMetadata(saved, title);
@@ -337,11 +361,12 @@ async function loadMetadata(title) {
       imdbRating: omdb?.imdbRating || null,
       rottenTomatoes: omdb?.rottenTomatoes || null,
       genres: omdb?.genres || [],
+      trailerKey: tmdb?.trailerKey || null,
       message: missing.length ? missing.join(' ') : (!tmdb && !omdb ? 'No matching metadata was found.' : null)
     };
     metadataCache.set(title.id, meta);
     if (settings.tmdbToken || settings.omdbKey) {
-      setCache('metadata', title.id, meta, meta.found ? 30 * 24 * 60 * 60 * 1000 : 6 * 60 * 60 * 1000);
+      setCache('metadata-v2', title.id, meta, meta.found ? 30 * 24 * 60 * 60 * 1000 : 6 * 60 * 60 * 1000);
     }
     metadataPending.delete(title.id);
     if (activeTitleId !== title.id) return;
@@ -786,6 +811,7 @@ function wireEvents() {
       metadataCache.delete(activeTitleId);
       currentMeta = null;
       localStorage.removeItem('two-takes-cache-metadata');
+    localStorage.removeItem('two-takes-cache-metadata-v2');
       if (currentTitle) loadMetadata(currentTitle);
     }
     if (activePage === 'discover') loadReferenceData();
@@ -793,6 +819,7 @@ function wireEvents() {
   $('#clearApiSettingsBtn').addEventListener('click', () => {
     localStorage.removeItem(API_SETTINGS_KEY);
     localStorage.removeItem('two-takes-cache-metadata');
+    localStorage.removeItem('two-takes-cache-metadata-v2');
     localStorage.removeItem('two-takes-cache-availability');
     ['tmdbTokenInput', 'omdbKeyInput', 'watchmodeKeyInput', 'llmUrlInput', 'llmModelInput', 'llmKeyInput'].forEach(id => { $(`#${id}`).value = ''; });
     $('#apiSettingsDialog').close();

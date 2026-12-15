@@ -709,6 +709,263 @@ The Fog of War: Eleven Lessons|2003
 The Queen of Versailles|2012
 I Am Not Your Negro|2016
 The Last Repair Shop|2023
+`),
+  makeGroup("series", ["Drama"], `
+Baby Reindeer|2024
+Ripley|2024
+Industry|2020
+Mr. & Mrs. Smith|2024
+The Pitt|2025
+Adolescence|2025
+The Studio|2025
+Task|2025
+Dope Thief|2025
+Black Bird|2022
+Bad Sisters|2022
+Beef|2023
+Mindhunter|2017
+Ozark|2017
+Pachinko|2022
+Lawmen: Bass Reeves|2023
+Disclaimer|2024
+Say Nothing|2024
+Black Doves|2024
+Paradise|2025
+The Agency|2024
+Landman|2024
+Yellowstone|2018
+Lioness|2023
+Masters of the Air|2024
+Shrinking|2023
+Hacks|2021
+Mr. Bates vs The Post Office|2024
+`),
+  makeGroup("series", ["Drama", "International"], `
+Money Heist|2017
+Squid Game|2021
+Call My Agent!|2015
+Babylon Berlin|2017
+Deutschland 83|2015
+Lupin|2021
+My Brilliant Friend|2018
+Narcos: Mexico|2018
+Top of the Lake|2013
+Le Bureau|2015
+Spiral|2005
+Fauda|2015
+Kingdom|2019
+Bodyguard|2018
+Chernobyl|2019
+Time|2021
+`),
+  makeGroup("series", ["True Crime", "Documentary"], `
+I'll Be Gone in the Dark|2020
+Don't F**k with Cats|2019
+Tiger King|2020
+Evil Genius|2018
+McMillion$|2020
+Murder Among the Mormons|2021
+The Vow|2020
+Night Stalker: The Hunt for a Serial Killer|2021
+Crime Scene: The Vanishing at the Cecil Hotel|2021
+American Murder: The Family Next Door|2020
+The Thing About Pam|2022
+The Dropout|2022
+WeCrashed|2022
+Inventing Anna|2022
+Dahmer – Monster: The Jeffrey Dahmer Story|2022
+The Act|2019
+The Sinner|2017
+`),
+  makeGroup("series", ["Science Fiction", "Fantasy", "Otherworldly"], `
+3 Body Problem|2024
+From|2022
+Wednesday|2022
+The Fall of the House of Usher|2023
+Stranger Things|2016
+Outer Range|2022
+Dark Matter|2024
+Fallout|2024
+Arcane|2021
+Westworld|2016
+Paper Girls|2022
+Lovecraft Country|2020
+Evil|2019
+Murderbot|2025
+Alien: Earth|2025
+The Rings of Power|2022
+`),
+  makeGroup("series", ["Comedy"], `
+What We Do in the Shadows|2019
+Only Murders in the Building|2021
+Abbott Elementary|2021
+Ted Lasso|2020
+Party Down|2009
+Nathan for You|2013
+I Think You Should Leave with Tim Robinson|2019
+Derry Girls|2018
+Ghosts|2019
+`),
+  makeGroup("movie", ["Drama"], `
+Oppenheimer|2023
+Killers of the Flower Moon|2023
+Conclave|2024
+The Brutalist|2024
+Anora|2024
+A Complete Unknown|2024
+Sing Sing|2023
+September 5|2024
+Civil War|2024
+Dune: Part Two|2024
+The Substance|2024
+Nickel Boys|2024
+Emilia Pérez|2024
+Challengers|2024
+Sinners|2025
+One Battle After Another|2025
+Weapons|2025
+Bugonia|2025
+Hamnet|2025
+Marty Supreme|2025
+Frankenstein|2025
+Women Talking|2022
+All Quiet on the Western Front|2022
+The Fabelmans|2022
+Aftersun|2022
+Glass Onion: A Knives Out Mystery|2022
+Top Gun: Maverick|2022
+The Whale|2022
+She Said|2022
+Argentina, 1985|2022
+Close|2022
+Perfect Days|2023
+Fallen Leaves|2023
+The Taste of Things|2023
+Society of the Snow|2023
+Godzilla Minus One|2023
+Flow|2024
+I'm Still Here|2024
+The Seed of the Sacred Fig|2024
+`),
+  makeGroup("movie", ["True Crime", "Crime"], `
+Catch Me If You Can|2002
+Capturing the Friedmans|2003
+Paradise Lost: The Child Murders at Robin Hood Hills|1996
+American Animals|2018
+I, Tonya|2017
+Bernie|2011
+Fruitvale Station|2013
+Monster|2003
+Snowtown|2011
+The Imposter|2012
+Tickled|2016
+Three Identical Strangers|2018
+Fyre: The Greatest Party That Never Happened|2019
+Athlete A|2020
+`),
+  makeGroup("movie", ["Science Fiction", "Horror", "Otherworldly"], `
+Hereditary|2018
+Midsommar|2019
+The Witch|2015
+Get Out|2017
+Nope|2022
+Us|2019
+It Follows|2014
+The Babadook|2014
+A Quiet Place|2018
+The Lighthouse|2019
+Talk to Me|2022
+Longlegs|2024
+Barbarian|2022
+The Others|2001
+The Sixth Sense|1999
+Primer|2004
+Prey|2022
+Inception|2010
+`),
+  makeGroup("movie", ["Thriller", "Crime"], `
+Hell or High Water|2016
+Blue Ruin|2013
+Good Time|2017
+Knives Out|2019
+`),
+  makeGroup("series", ["Drama"], `
+Mad Men|2007
+Bodkin|2024
+Kaos|2024
+The Day of the Jackal|2024
+Sherwood|2022
+Blue Lights|2023
+The Responder|2022
+Small Axe|2020
+I May Destroy You|2020
+Normal People|2020
+Manhunt|2017
+Waco|2018
+Dopesick|2021
+The Offer|2022
+Winning Time: The Rise of the Lakers Dynasty|2022
+Full Swing|2023
+Drive to Survive|2019
+Welcome to Wrexham|2022
+Last Chance U|2016
+Chef's Table|2015
+Our Planet|2019
+`),
+  makeGroup("series", ["True Crime", "Documentary"], `
+The Confession Tapes|2017
+Unsolved Mysteries|2020
+The Innocence Files|2020
+Mind Over Murder|2022
+Last Call: When a Serial Killer Stalked Queer New York|2023
+Murdaugh Murders: A Southern Scandal|2023
+The Program: Cons, Cults, and Kidnapping|2024
+Quiet on Set: The Dark Side of Kids TV|2024
+American Nightmare|2024
+Telemarketers|2023
+The Family|2019
+Keep Sweet: Pray and Obey|2022
+Who Killed Sara?|2021
+Sins of Our Mother|2022
+Mr. Bigstuff|2025
+`),
+  makeGroup("movie", ["Drama"], `
+Manchester by the Sea|2016
+Moonlight|2016
+Phantom Thread|2017
+Licorice Pizza|2021
+Drive My Car|2021
+Petite Maman|2021
+Portrait of a Lady on Fire|2019
+A Hidden Life|2019
+Marriage Story|2019
+First Reformed|2017
+Cold War|2018
+Paterson|2016
+Toni Erdmann|2016
+Embrace of the Serpent|2015
+Son of Saul|2015
+Ida|2013
+Leviathan|2014
+Another Round|2020
+Evil Does Not Exist|2023
+Robot Dreams|2023
+The Iron Claw|2023
+Saltburn|2023
+Rye Lane|2023
+The Old Oak|2023
+Wicked Little Letters|2023
+`),
+  makeGroup("movie", ["Comedy"], `
+What We Do in the Shadows|2014
+Game Night|2018
+Booksmart|2019
+Burn After Reading|2008
+Inside Llewyn Davis|2013
+Raising Arizona|1987
+Tropic Thunder|2008
+Hot Fuzz|2007
+Shaun of the Dead|2004
 `)
 ].flat();
 
